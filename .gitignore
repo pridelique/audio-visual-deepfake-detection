@@ -1,0 +1,16 @@
+# build / packaging
+dist/
+*.zip
+__pycache__/
+.venv/
+.ipynb_checkpoints/
+
+# large or licence-restricted artefacts: never commit
+data/
+zips/
+out/
+runs/
+*.npz
+*.pt
+*.pth
+*.joblib
