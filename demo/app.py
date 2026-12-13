@@ -37,28 +37,38 @@ from video.faces import crop_faces  # noqa: E402
 
 MODELS = HERE / "models"
 VIDEO_FRAMES = 16
-_cache: dict = {}
+
+try:  # ZeroGPU on Hugging Face Spaces: a GPU is attached only while a @spaces.GPU function runs
+    import spaces
+    gpu = spaces.GPU(duration=30)  # a clip takes a few seconds; short budgets queue faster
+    ON_ZEROGPU = True
+except ImportError:  # local run: plain function
+    def gpu(fn):
+        return fn
+    ON_ZEROGPU = False
 
 
-def _load():
-    if _cache:
-        return _cache
+def _load() -> dict:
     import joblib
     import timm
     import torch
     from transformers import Wav2Vec2Model
 
     torch.set_grad_enabled(False)
+    dev = "cuda" if ON_ZEROGPU or torch.cuda.is_available() else "cpu"
     a_meta = json.loads((MODELS / "audio_meta.json").read_text())
     v_meta = json.loads((MODELS / "video_meta.json").read_text())
     v_model = timm.create_model(v_meta["head"], pretrained=False, num_classes=1)
     v_model.load_state_dict(torch.load(MODELS / "video_effnet.pt", map_location="cpu"))
-    _cache.update(
+    return dict(
+        dev=dev,
         a_head=joblib.load(MODELS / "audio_lr.joblib")["clf"], a_meta=a_meta,
-        a_model=Wav2Vec2Model.from_pretrained(a_meta["model_id"]).eval(),
-        v_model=v_model.eval(), v_meta=v_meta,
+        a_model=Wav2Vec2Model.from_pretrained(a_meta["model_id"]).eval().to(dev),
+        v_model=v_model.eval().to(dev), v_meta=v_meta,
     )
-    return _cache
+
+
+M = _load()  # at import time, as ZeroGPU requires
 
 
 def _as_prob(score: float, threshold: float) -> float:
@@ -66,22 +76,17 @@ def _as_prob(score: float, threshold: float) -> float:
     return float(1 / (1 + np.exp(-(score - threshold))))
 
 
-def audio_score(wav_path: str) -> float:
-    import torch
-    m = _load()
+def prepare_audio(wav_path: str) -> np.ndarray:
     x = load_wave(wav_path)
-    x = (x - x.mean()) / np.sqrt(x.var() + 1e-7)
-    hs = m["a_model"](torch.from_numpy(x)[None], output_hidden_states=True).hidden_states
-    h = hs[m["a_meta"]["layer"]][0].float()             # T, D
-    feat = torch.cat([h.mean(0), h.std(0)]).numpy()[None]  # same pooling as training
-    return float(m["a_head"].decision_function(feat.astype(np.float16).astype(np.float32))[0])
+    return ((x - x.mean()) / np.sqrt(x.var() + 1e-7)).astype(np.float32)
 
 
-def video_score(video_path: str):
+def prepare_video(video_path: str):
+    """Face crops -> (normalised N x 3 x S x S array, first crops for display), or (None, [])."""
     import cv2
-    import torch
     from PIL import Image
-    m = _load()
+    from torchvision import transforms as T
+
     faces = crop_faces(video_path, VIDEO_FRAMES)
     if not faces:
         return None, []
@@ -89,12 +94,25 @@ def video_score(video_path: str):
     for _, f in faces:  # JPEG round trip, as the training crops were stored as JPEG
         f = cv2.imdecode(cv2.imencode(".jpg", f, [cv2.IMWRITE_JPEG_QUALITY, 95])[1], cv2.IMREAD_COLOR)
         imgs.append(Image.fromarray(cv2.cvtColor(f, cv2.COLOR_BGR2RGB)))
-    from torchvision import transforms as T
-    size = m["v_meta"]["input_size"]
+    size = M["v_meta"]["input_size"]
     tf = T.Compose([T.Resize((size, size)), T.ToTensor(),  # eval transform of effnet_baseline
                     T.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])])
-    logits = m["v_model"](torch.stack([tf(i) for i in imgs])).squeeze(1)
-    return float(logits.mean()), imgs[:8]
+    return np.stack([tf(i).numpy() for i in imgs]), imgs[:8]
+
+
+@gpu
+def infer(wave, crops):
+    """Raw scores (higher = more fake) for whichever inputs are given."""
+    import torch
+    dev, out = M["dev"], {}
+    if crops is not None:
+        out["video"] = float(M["v_model"](torch.from_numpy(crops).to(dev)).float().mean())
+    if wave is not None:
+        hs = M["a_model"](torch.from_numpy(wave)[None].to(dev), output_hidden_states=True).hidden_states
+        h = hs[M["a_meta"]["layer"]][0].float()                      # T, D
+        feat = torch.cat([h.mean(0), h.std(0)]).cpu().numpy()[None]  # same pooling as training
+        out["audio"] = float(M["a_head"].decision_function(feat.astype(np.float16).astype(np.float32))[0])
+    return out
 
 
 def extract_audio(video_path: str) -> str | None:
@@ -107,22 +125,22 @@ def extract_audio(video_path: str) -> str | None:
 def analyse(video_path):
     if not video_path:
         return "Upload a video first.", []
-    m = _load()
+    crops, faces = prepare_video(video_path)
+    wav = extract_audio(video_path)
+    scores = infer(prepare_audio(wav) if wav else None, crops)
     rows, verdicts = [], []
 
-    v, faces = video_score(video_path)
-    if v is None:
+    if "video" not in scores:
         rows.append(("Video (face frames)", "no face found", "-"))
     else:
-        p = _as_prob(v, m["v_meta"]["val_eer_threshold"])
+        p = _as_prob(scores["video"], M["v_meta"]["val_eer_threshold"])
         verdicts.append(p)
         rows.append(("Video (face frames)", f"{p:.2f}", "FAKE" if p > 0.5 else "real"))
 
-    wav = extract_audio(video_path)
-    if wav is None:
+    if "audio" not in scores:
         rows.append(("Audio (voice)", "no audio track", "-"))
     else:
-        p = _as_prob(audio_score(wav), m["a_meta"]["val_eer_threshold"])
+        p = _as_prob(scores["audio"], M["a_meta"]["val_eer_threshold"])
         verdicts.append(p)
         rows.append(("Audio (voice)", f"{p:.2f}", "FAKE" if p > 0.5 else "real"))
 
