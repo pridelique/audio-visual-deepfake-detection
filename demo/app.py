@@ -250,20 +250,22 @@ def analyse(video_path):
 def build():
     import gradio as gr
     with gr.Blocks(title="Audio-visual deepfake detection") as ui:
-        gr.Markdown(
-            "# Audio-visual deepfake detection\n"
-            "Upload a short talking-head video. Two detectors score it: one on face frames, "
-            "one on the voice. Each bar shows which side of its threshold the clip landed on; the "
-            "further from the middle line, the clearer the call. Scores are **not probabilities**. The audio threshold is the equal-error point on In-the-Wild; "
-            "the video threshold is the equal-error point on Celeb-DF validation. A research demo, "
-            "not a forensic tool: both detectors make many errors on data unlike their "
-            "training sets (see the repository's results).")
+        gr.Markdown("## Audio-visual deepfake detection\n"
+                    "Upload a short video of someone talking, then press **Analyse**.")
+        with gr.Accordion("How to read the result", open=False):
+            gr.Markdown(
+                "Two detectors score the clip: one on face frames, one on the voice. Each bar shows "
+                "which side of its threshold the clip landed on; the further from the middle line, the "
+                "clearer the call. Scores are **not probabilities**. The voice threshold is the "
+                "equal-error point on In-the-Wild; the face threshold is the equal-error point on "
+                "Celeb-DF validation. A research demo, not a forensic tool: both detectors make many "
+                "errors on data unlike their training sets (see the repository's results).")
         with gr.Row():
             with gr.Column():
-                inp = gr.Video(label="Video", sources=["upload"])
+                inp = gr.Video(label="Video", sources=["upload"], height=300)
                 btn = gr.Button("Analyse", variant="primary", size="lg")
             out = gr.HTML()
-        gallery = gr.Gallery(label="Face crops the video detector saw", columns=8, height=160)
+        gallery = gr.Gallery(label="Face crops the video detector saw", columns=8, height=110)
         btn.click(analyse, inp, [out, gallery])
     return ui
 
