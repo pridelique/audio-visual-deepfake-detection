@@ -265,8 +265,7 @@ def build():
                 inp = gr.Video(label="Video", sources=["upload"], height=300)
                 btn = gr.Button("Analyse", variant="primary", size="lg")
             out = gr.HTML()
-        gallery = gr.Gallery(label="Face crops the video detector saw", columns=8, height=110)
-        btn.click(analyse, inp, [out, gallery])
+        btn.click(lambda v: analyse(v)[0], inp, out)  # face-crop gallery left out: its images do not load inside Colab
     return ui
 
 

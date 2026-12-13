@@ -10,6 +10,12 @@ on a different one.
 **[Full report with charts](https://pridelique.github.io/audio-visual-deepfake-detection/)** ·
 **[Try the demo on Colab](https://colab.research.google.com/github/pridelique/audio-visual-deepfake-detection/blob/main/notebooks/03_demo.ipynb)**
 
+![The demo app on a real clip and a fake clip](docs/media/demo.gif)
+
+*The demo app on two clips. Real: NASA astronaut Scott Kelly (NASA, public domain). Fake: a Google Veo 3 video
+(public domain, via Wikimedia Commons) with its voice replaced by Windows text-to-speech. Only the voice detector
+catches the fake: the face detector was trained on face swaps, not on fully generated video.*
+
 ## Results
 
 EER (equal error rate) is the error rate when the detector misses as many fakes as it wrongly flags real
@@ -33,6 +39,24 @@ to 1.0 (perfect). Higher is better. The numbers in brackets are 95% confidence i
 - **The decision threshold does not carry over.** A threshold chosen on ASVspoof labels 92.5% of real
   In-the-Wild voices as fake, even though the ranking (AUC 0.83) still works. This is why the main results use
   EER and AUC, which do not depend on one fixed threshold.
+
+### Confusion matrices
+
+Each matrix counts right and wrong calls at one threshold. Rows are the true label; columns are what the
+detector said.
+
+| Detector and threshold | Real said real | Real said fake | Fake said real | Fake said fake | Accuracy |
+|---|---|---|---|---|---|
+| Voice, ours, threshold from ASVspoof | 1,495 | 18,468 | 18 | 11,798 | 0.42 |
+| Voice, ours, In-the-Wild equal-error threshold (used in the demo) | 15,077 | 4,886 | 2,892 | 8,924 | 0.76 |
+| Voice, AASIST, its In-the-Wild equal-error threshold | 11,375 | 8,588 | 5,084 | 6,732 | 0.57 |
+| Face, EfficientNet-B4, Celeb-DF test | 173 | 5 | 10 | 330 | 0.97 |
+| Face, EfficientNet-B4, DFDC sample | 50 | 27 | 113 | 210 | 0.65 |
+
+The first row shows the threshold problem: almost every real clip is called fake. The equal-error thresholds
+are set on the test data itself, so they show the best balanced case. The face rows are worked out from the
+EER, because per-video scores were not kept. The [report](https://pridelique.github.io/audio-visual-deepfake-detection/)
+shows them as coloured grids.
 
 ## How the tests were kept fair
 
@@ -72,6 +96,8 @@ cells. [DATASETS.md](DATASETS.md) explains how to get each dataset. The tests ru
 - The demo sets its voice threshold on In-the-Wild data and skips background noise before the speech starts.
   This only affects the demo; the results above do not depend on it.
 - FaceForensics++ and FakeAVCeleb were requested but did not arrive in time.
+- Both detectors call a fully AI-generated video from Google Veo 3, with its own AI voice, real. Newer
+  generators are outside what the 2019-era training data covers.
 
 ## Future work
 

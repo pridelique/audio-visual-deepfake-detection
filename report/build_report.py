@@ -270,6 +270,36 @@ def fig_layers(metas, lr_layer) -> str:
 
 # ---------- page ----------
 
+def confusion(title, counts, note) -> str:
+    """counts = (tn, fp, fn, tp). Rows: the true label; columns: what the detector said.
+    Cell shade follows the share of the row, so each row reads on its own."""
+    tn, fp, fn, tp = counts
+    def c(n, row_total, correct):
+        share = n / row_total if row_total else 0
+        return (f'<td class="cm {"ok" if correct else "bad"}" style="--a:{0.12 + 0.7 * share:.2f}">'
+                f'<b>{n:,}</b><span>{share:.0%} of row</span></td>')
+    real, fake = tn + fp, fn + tp
+    acc = (tn + tp) / (real + fake)
+    return (f'<div class="cmwrap"><div class="ftitle">{esc(title)}</div><table class="cmt">'
+            '<tr><th></th><th>Said real</th><th>Said fake</th></tr>'
+            f'<tr><th>Real clips</th>{c(tn, real, True)}{c(fp, real, False)}</tr>'
+            f'<tr><th>Fake clips</th>{c(fn, fake, False)}{c(tp, fake, True)}</tr>'
+            f'</table><p class="caption">Accuracy {acc:.2f}. {note}</p></div>')
+
+
+def counts_at(y, s, thr):
+    pred = s > thr
+    return (int(((y == 0) & ~pred).sum()), int(((y == 0) & pred).sum()),
+            int(((y == 1) & ~pred).sum()), int(((y == 1) & pred).sum()))
+
+
+def counts_from_eer(e, n, n_fake):
+    """At the equal-error point both error rates equal the EER, so the matrix follows from EER and class sizes."""
+    n_real = n - n_fake
+    fp, fn = round(e * n_real), round(e * n_fake)
+    return (n_real - fp, fp, fn, n_fake - fn)
+
+
 def fmt_ci(ci) -> str:
     return f"[{ci[0]:.3f}, {ci[1]:.3f}]"
 
@@ -314,6 +344,25 @@ def build():
     eff_svg, clip_svg = fig_effnet(eff["history"]), fig_clip(vs["clip_lr_C_sweep_on_celebdf_val"])
     layers_svg = fig_layers([meta(f"xlsr_mlp_s{i}") for i in range(3)], lr_meta["layer"])
 
+    yb, sb = itw["aasist_pretrained"]
+    vrow = lambda m, t: rows[f"{m}__{t}"]  # noqa: E731
+    cms = ('<div class="cmgrid">'
+           + confusion("Voice, ours, threshold from ASVspoof", counts_at(y, s, lr_meta["val_eer_threshold"]),
+                       "The threshold picked on the training data. Almost every real clip is called fake.")
+           + confusion("Voice, ours, In-the-Wild equal-error threshold", counts_at(y, s, a_ours["thr"]),
+                       f"The threshold the demo uses ({a_ours['thr']:.2f}). Both kinds of mistake are now equal.")
+           + confusion("Voice, AASIST baseline, same kind of threshold", counts_at(yb, sb, a_base["thr"]),
+                       "The baseline at its own equal-error threshold, for a fair comparison with the matrix before.")
+           + confusion("Face, EfficientNet-B4, Celeb-DF test",
+                       counts_from_eer(v("effnet_b4_s0", "celebdf_v2_test", "eer"), int(vrow("effnet_b4_s0", "celebdf_v2_test")["n"]),
+                                       int(vrow("effnet_b4_s0", "celebdf_v2_test")["n_fake"])),
+                       "Worked out from the EER, because per-video scores were not kept.")
+           + confusion("Face, EfficientNet-B4, DFDC sample",
+                       counts_from_eer(v("effnet_b4_s0", "dfdc_sample", "eer"), int(vrow("effnet_b4_s0", "dfdc_sample")["n"]),
+                                       int(vrow("effnet_b4_s0", "dfdc_sample")["n_fake"])),
+                       "Worked out from the EER, because per-video scores were not kept.")
+           + "</div>")
+
     def tr(cells, head=False):
         tag = "th" if head else "td"
         return "<tr>" + "".join(f"<{tag}>{c}</{tag}>" for c in cells) + "</tr>"
@@ -339,7 +388,7 @@ def build():
         base_auc=f"{a_base['auc']:.3f}", ours_auc=f"{a_ours['auc']:.3f}",
         rel=f"{(1 - a_ours['eer'] / a_base['eer']):.0%}",
         aasist_la=f"{float(rows['aasist_pretrained__asvspoof19_la_eval']['eer']):.4f}",
-        main_table=main_table,
+        main_table=main_table, cms=cms,
         roc=figure("Voice: how well each detector separates fake from real on In-the-Wild",
                    "Both detectors learned only from ASVspoof 2019. In-the-Wild was never used before this test.",
                    legend([("s1", "XLS-R + small classifier (ours)"), ("s2", "AASIST (baseline)")]) + roc_svg,
@@ -418,6 +467,14 @@ svg{width:100%;height:auto;display:block;overflow:visible}
 .tick{fill:var(--text-2);font-size:11px} .label{fill:var(--text-2);font-size:12px}
 .rowname{fill:var(--text);font-size:13px;font-weight:600} .annot{fill:var(--text);font-size:11px}
 .refname{fill:var(--text-2);font-size:11px}
+.demo video{width:100%;border-radius:8px;border:1px solid var(--rule);display:block}
+.cmgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:20px;margin:16px 0 8px}
+.cmwrap .ftitle{font-size:.9rem;min-height:2.6em}
+.cmt{margin:6px 0;table-layout:fixed} .cmt th,.cmt td{text-align:center;border:none;padding:4px}
+.cmt th{font-size:.75rem} .cmt tr th:first-child{text-align:right;width:28%}
+td.cm{border-radius:6px;padding:10px 4px;border:2px solid var(--surface)}
+td.cm b{display:block;font-size:1.05rem} td.cm span{font-size:.72rem;color:var(--text-2)}
+td.cm.ok{background:rgb(24 128 56 / var(--a))} td.cm.bad{background:rgb(217 48 37 / var(--a))}
 .ref{stroke:var(--text-2);stroke-width:1.5;stroke-dasharray:6 4;fill:none}
 .line{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
 .line.s1{stroke:var(--s1)} .line.s2{stroke:var(--s2)}
@@ -452,6 +509,12 @@ better on a dataset it has never seen. It tests the idea on the voice and on the
 <a href="{repo}/tree/main/results">Raw results and scores</a>
 </div>
 
+<figure class="demo"><video src="media/demo.mp4" autoplay muted loop playsinline controls
+poster="" aria-label="Screen recording of the demo app"></video>
+<p class="caption">The demo app on two clips. Real: NASA astronaut Scott Kelly (NASA, public domain). Fake: a
+Google Veo 3 video (public domain, via Wikimedia Commons) with its voice replaced by Windows text-to-speech. Only the
+voice detector catches the fake: the face detector was trained on face swaps, not on fully generated video.</p></figure>
+
 <div class="tiles">
 <div class="tile"><div class="k">Voice, error on In-the-Wild</div><div class="v">{ours_eer}</div><div class="d">baseline AASIST {base_eer}: {rel} fewer errors</div></div>
 <div class="tile"><div class="k">Voice, AUC on In-the-Wild</div><div class="v">{ours_auc}</div><div class="d">baseline AASIST {base_auc}</div></div>
@@ -481,6 +544,13 @@ face (the average score of 16 face crops). The numbers in brackets are 95% confi
 {main_table}
 {roc}
 {ci}
+<h3>Confusion matrices</h3>
+<p>Each matrix counts how many real and fake clips the detector got right and wrong at one threshold. Green cells
+are correct calls and red cells are mistakes; a darker cell holds a larger share of its row. A matrix depends on
+the threshold, so the voice detector is shown twice: with the threshold from its training data, and with the
+threshold where both kinds of mistake are equal. The second one is set on the test data itself, so it shows the
+best balanced case, not what a new deployment would get without some data from the new source.</p>
+{cms}
 
 <h2>What the results show</h2>
 <h3>Voice: a frozen pre-trained model works well on new data</h3>
@@ -529,6 +599,10 @@ Because the training threshold does not fit new data, the demo uses the In-the-W
 ({demo_thr}) as its voice threshold. It also skips any background noise before the speaker starts talking, because
 the voice detector only hears the first 4 seconds and the test clips start with speech. Both choices only affect
 the demo; the results above do not depend on them.</p>
+<p>The recording at the top of this page shows two clips. A fully AI-generated video (Google Veo 3) with its own
+AI voice was also tried: both detectors called it real. They were trained on 2019-era face swaps and voice
+cloning, and newer generators leave different traces. The fake clip in the recording therefore uses an older
+style of voice (Windows text-to-speech), which the voice detector catches easily.</p>
 
 <h2>Limitations</h2>
 <ul>
@@ -537,6 +611,7 @@ the demo; the results above do not depend on them.</p>
 <li>The voice validation set is almost too easy (every classifier makes fewer than 0.6% errors on it), so it can only weakly tell classifiers apart.</li>
 <li>The face results come from one training run, and the test sets are small (78 fake videos in Celeb-DF validation; 400 videos in the DFDC sample). In 41 DFDC videos no face was found; they get the threshold as their score.</li>
 <li>The first rule for choosing the voice classifier used the ASVspoof development set. That set uses the same attacks as training, so every classifier scored zero errors and the rule could not choose. It was replaced by the set of unseen attacks before the final run; notebook 01 records the change.</li>
+<li>Both detectors call a fully AI-generated video from Google Veo 3, with its own AI voice, real. Newer generators are outside what the training data covers.</li>
 <li>FaceForensics++ and FakeAVCeleb, planned for face training and the lip-sync check, did not arrive in time.</li>
 </ul>
 
