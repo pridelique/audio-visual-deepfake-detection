@@ -1,0 +1,2 @@
+time_utc,model,modality,train_set,test_set,split_sha,n,n_fake,auc,eer,acc,acc_threshold_source,notes
+2026-12-11 14:30:50,aasist_pretrained,audio,asvspoof19_la,asvspoof19_la_eval,efd80b5275cc,71237,63882,0.9993,0.0083,0.9917,eer_on_test,in-domain sanity check; published EER 0.0083

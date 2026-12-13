@@ -1,0 +1,2 @@
+time_utc,model,modality,train_set,test_set,split_sha,n,n_fake,auc,eer,acc,acc_threshold_source,notes
+2026-12-11 14:42:23,aasist_pretrained,audio,asvspoof19_la,itw,3552fda0123e,31779,11816,0.6012,0.4302,0.5698,eer_on_test,cross-dataset baseline

@@ -1,0 +1,2 @@
+time_utc,model,modality,train_set,test_set,split_sha,n,n_fake,auc,eer,acc,acc_threshold_source,notes
+2026-12-11 15:05:31,xlsr_mlp_s1,audio,asvspoof19_la,itw,3552fda0123e,31779,11816,0.8331,0.2482,0.4788,given,val=asvspoof19_la_heldout val_eer=0.0056

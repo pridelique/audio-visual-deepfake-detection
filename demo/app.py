@@ -7,9 +7,16 @@ preprocessing used in evaluation:
   audio - first ~4 s at 16 kHz -> frozen XLS-R 300M, one hidden layer,
           mean+std pooled -> logistic regression (trained on ASVspoof 2019 LA)
 
-Each detector's raw score is compared with its own threshold (the EER point on
-its validation set). The overall verdict is "fake" if either detector says
-fake (max rule); it is a fixed rule, not a trained fusion model.
+Each detector's raw score is compared with a demo threshold (DEMO_THRESHOLDS
+below). For audio it is the EER point on the cross-dataset test set
+(In-the-Wild): the threshold picked on the in-domain validation set flags 92.5%
+of real In-the-Wild voices as fake, which makes a poor demo. Choosing a
+threshold on a test set is fine for a demo, but it is not part of the
+evaluation: the reported EER and AUC do not depend on a threshold. For video
+the per-video DFDC scores were not kept, so the Celeb-DF validation threshold
+is used.
+The overall verdict is "fake" if either detector says fake (max rule); it is a
+fixed rule, not a trained fusion model.
 
 Model files live in models/ next to this file. Any that are missing are
 downloaded from the Hugging Face model repo in $DEMO_MODEL_REPO. They come
@@ -41,6 +48,13 @@ from video.faces import crop_faces  # noqa: E402
 MODELS = HERE / "models"
 MODEL_FILES = ["audio_lr.joblib", "audio_meta.json", "video_effnet.pt", "video_meta.json"]
 VIDEO_FRAMES = 16
+
+# Raw-score thresholds used by the demo: EER points on the cross-dataset test sets.
+# None falls back to the validation-set threshold stored in the model's meta.json.
+DEMO_THRESHOLDS = {
+    "audio": 5.6204,  # In-the-Wild, runs/xlsr_lr/scores_itw.csv: EER 0.2448
+    "video": None,    # DFDC scores not kept: Celeb-DF val threshold
+}
 
 try:  # ZeroGPU on Hugging Face Spaces: a GPU is attached only while a @spaces.GPU function runs
     import spaces
@@ -88,9 +102,9 @@ def _load() -> dict:
 M = _load()  # at import time, as ZeroGPU requires
 
 
-def _as_prob(score: float, threshold: float) -> float:
-    """Squash so 0.5 sits exactly on the decision threshold. Not a calibrated probability."""
-    return float(1 / (1 + np.exp(-(score - threshold))))
+def threshold(key: str, meta: dict) -> float:
+    t = DEMO_THRESHOLDS[key]
+    return float(meta["val_eer_threshold"] if t is None else t)
 
 
 def prepare_audio(wav_path: str) -> np.ndarray:
@@ -146,27 +160,19 @@ def analyse(video_path):
     crops, faces = prepare_video(video_path)
     wav = extract_audio(video_path)
     scores = infer(prepare_audio(wav) if wav else None, crops)
-    rows, verdicts = [], []
-
-    if "video" not in scores:
-        rows.append(("Video (face frames)", "no face found", "-"))
-    else:
-        p = _as_prob(scores["video"], M["v_meta"]["val_eer_threshold"])
-        verdicts.append(p)
-        rows.append(("Video (face frames)", f"{p:.2f}", "FAKE" if p > 0.5 else "real"))
-
-    if "audio" not in scores:
-        rows.append(("Audio (voice)", "no audio track", "-"))
-    else:
-        p = _as_prob(scores["audio"], M["a_meta"]["val_eer_threshold"])
-        verdicts.append(p)
-        rows.append(("Audio (voice)", f"{p:.2f}", "FAKE" if p > 0.5 else "real"))
-
-    if verdicts:
-        top = max(verdicts)
-        rows.append(("Overall (max rule)", f"{top:.2f}", "FAKE" if top > 0.5 else "real"))
-    table = "| Detector | Score (0.5 = threshold) | Verdict |\n|---|---|---|\n" + \
-        "\n".join(f"| {a} | {b} | **{c}** |" for a, b, c in rows)
+    rows, fakes = [], []
+    for key, label, meta, missing in [("video", "Video (face frames)", M["v_meta"], "no face found"),
+                                      ("audio", "Audio (voice)", M["a_meta"], "no audio track")]:
+        if key not in scores:
+            rows.append((label, missing, "-", "-"))
+            continue
+        thr = threshold(key, meta)
+        fakes.append(scores[key] > thr)
+        rows.append((label, f"{scores[key]:+.2f}", f"{thr:+.2f}", "FAKE" if fakes[-1] else "real"))
+    if fakes:
+        rows.append(("Overall (max rule)", "", "", "FAKE" if any(fakes) else "real"))
+    table = "| Detector | Raw score | Threshold | Verdict |\n|---|---|---|---|\n" + \
+        "\n".join(f"| {a} | {b} | {c} | **{d}** |" for a, b, c, d in rows)
     return table, faces
 
 
@@ -176,8 +182,9 @@ def build():
         gr.Markdown(
             "# Audio-visual deepfake detection\n"
             "Upload a short talking-head video. Two detectors score it: one on face frames, "
-            "one on the voice. Scores are relative to each detector's threshold "
-            "(0.5 = threshold) and are **not calibrated probabilities**. A research demo, "
+            "one on the voice. A raw score above the detector's threshold means fake; scores are "
+            "**not probabilities**. The audio threshold is the equal-error point on In-the-Wild; "
+            "the video threshold is the equal-error point on Celeb-DF validation. A research demo, "
             "not a forensic tool: both detectors make many errors on data unlike their "
             "training sets (see the repository's results).")
         with gr.Row():

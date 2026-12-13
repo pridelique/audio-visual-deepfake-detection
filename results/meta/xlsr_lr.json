@@ -1,0 +1,23 @@
+{
+  "head": "lr",
+  "layer": 6,
+  "layers_available": [
+    0,
+    2,
+    4,
+    6,
+    8,
+    10,
+    12,
+    14,
+    16,
+    18,
+    20,
+    22,
+    24
+  ],
+  "val_set": "asvspoof19_la_heldout",
+  "val_eer": 0.0025832766825288917,
+  "val_eer_threshold": -2.0239064347181763,
+  "model_id": "facebook/wav2vec2-xls-r-300m"
+}

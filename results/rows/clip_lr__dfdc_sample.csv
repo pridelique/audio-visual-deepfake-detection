@@ -1,0 +1,2 @@
+time_utc,model,modality,train_set,test_set,split_sha,n,n_fake,auc,eer,acc,acc_threshold_source,notes
+2026-12-13 09:54:01,clip_lr,video,celebdf_v2,dfdc_sample,330fcb410d8f,400,323,0.663,0.387,0.47,given,val_eer=0.1981 no_face=41

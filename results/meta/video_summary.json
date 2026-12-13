@@ -1,0 +1,67 @@
+{
+  "source": "printed outputs of notebooks/02_video_detection.ipynb (Kaggle run, 2026-12-13); per-video scores were not kept",
+  "clip_lr_C_sweep_on_celebdf_val": [
+    {
+      "C": 0.001,
+      "val_eer": 0.1981,
+      "val_auc": 0.8974
+    },
+    {
+      "C": 0.01,
+      "val_eer": 0.2358,
+      "val_auc": 0.8783
+    },
+    {
+      "C": 0.1,
+      "val_eer": 0.2547,
+      "val_auc": 0.8724
+    },
+    {
+      "C": 1.0,
+      "val_eer": 0.2564,
+      "val_auc": 0.8716
+    }
+  ],
+  "bootstrap_95ci": {
+    "clip_lr__celebdf_v2_test": {
+      "eer_ci": [
+        0.091,
+        0.147
+      ],
+      "auc_ci": [
+        0.929,
+        0.965
+      ]
+    },
+    "effnet_b4_s0__celebdf_v2_test": {
+      "eer_ci": [
+        0.015,
+        0.044
+      ],
+      "auc_ci": [
+        0.994,
+        0.999
+      ]
+    },
+    "clip_lr__dfdc_sample": {
+      "eer_ci": [
+        0.325,
+        0.455
+      ],
+      "auc_ci": [
+        0.6,
+        0.721
+      ]
+    },
+    "effnet_b4_s0__dfdc_sample": {
+      "eer_ci": [
+        0.288,
+        0.406
+      ],
+      "auc_ci": [
+        0.636,
+        0.755
+      ]
+    }
+  }
+}
