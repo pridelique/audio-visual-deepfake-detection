@@ -6,3 +6,4 @@ soundfile
 transformers
 joblib
 gdown
+timm

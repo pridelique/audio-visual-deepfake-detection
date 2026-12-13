@@ -78,3 +78,19 @@ def summary(labels, scores, threshold: float | None = None) -> dict:
         "acc_threshold": t,
         "acc_threshold_source": "eer_on_test" if threshold is None else "given",
     }
+
+
+def bootstrap_ci(labels, scores, metric: str = "eer", n: int = 1000, seed: int = 0,
+                 level: float = 0.95) -> tuple[float, float]:
+    """Percentile bootstrap CI for EER or AUC, resampling within each class
+    so every resample keeps the test set's real/fake counts."""
+    y, s = _check(labels, scores)
+    fn = {"eer": lambda a, b: eer(a, b)[0], "auc": auc}[metric]
+    rng = np.random.default_rng(seed)
+    pos, neg = np.flatnonzero(y == 1), np.flatnonzero(y == 0)
+    vals = []
+    for _ in range(n):
+        idx = np.concatenate([rng.choice(pos, len(pos)), rng.choice(neg, len(neg))])
+        vals.append(fn(y[idx], s[idx]))
+    lo, hi = np.quantile(vals, [(1 - level) / 2, (1 + level) / 2])
+    return float(lo), float(hi)
