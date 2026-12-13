@@ -80,6 +80,21 @@ def _best_face(img, conf: float):
     return square_box(x0, y0, x1, y1, SCALE, w, h)
 
 
+def crop_faces(path: str, frames: int, size: int = 256, conf: float = 0.5):
+    """[(frame number, BGR face crop)] for the sampled frames where a face was found.
+    Loads the detector on first use; the same code makes the training crops."""
+    import cv2
+    if _net is None:
+        _init(str(fetch_detector()), _cfg or {})
+    out = []
+    for k, img in enumerate(_read_frames(path, frames)):
+        box = _best_face(img, conf)
+        if box is not None:
+            x0, y0, x1, y1 = box
+            out.append((k, cv2.resize(img[y0:y1, x0:x1], (size, size), interpolation=cv2.INTER_AREA)))
+    return out
+
+
 def _process(job) -> int:
     import cv2
     vid, path = job
@@ -87,17 +102,11 @@ def _process(job) -> int:
     if (out / "done").exists():
         return -1
     out.mkdir(parents=True, exist_ok=True)
-    n = 0
-    for k, img in enumerate(_read_frames(path, _cfg["frames"])):
-        box = _best_face(img, _cfg["conf"])
-        if box is None:
-            continue
-        x0, y0, x1, y1 = box
-        face = cv2.resize(img[y0:y1, x0:x1], (_cfg["size"], _cfg["size"]), interpolation=cv2.INTER_AREA)
+    faces = crop_faces(path, _cfg["frames"], _cfg["size"], _cfg["conf"])
+    for k, face in faces:
         cv2.imwrite(str(out / f"{k:02d}.jpg"), face, [cv2.IMWRITE_JPEG_QUALITY, 95])
-        n += 1
-    (out / "done").write_text(str(n))
-    return n
+    (out / "done").write_text(str(len(faces)))
+    return len(faces)
 
 
 def main(argv=None):

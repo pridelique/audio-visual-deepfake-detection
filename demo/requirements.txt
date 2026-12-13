@@ -1,0 +1,14 @@
+# Hugging Face Space dependencies. scikit-learn must be the version the heads
+# were trained with on Kaggle (printed by the notebooks), or the .joblib files
+# may not load. Versions below match the Kaggle image used for training.
+torch
+torchvision
+timm==1.0.30
+transformers
+scikit-learn==1.6.1
+numpy
+pandas
+soundfile
+opencv-python-headless
+pillow
+gradio
