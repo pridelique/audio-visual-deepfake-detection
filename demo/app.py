@@ -174,26 +174,77 @@ def extract_audio(video_path: str) -> str | None:
     return wav if r.returncode == 0 and Path(wav).stat().st_size > 1000 else None
 
 
+SPAN = {"video": 10.0, "audio": 10.0}  # score distance from the threshold that fills half a bar
+RED, GREEN, GREY = "#d93025", "#188038", "#80868b"
+
+
+def _bar(label, icon, score, thr, span, missing):
+    """One detector row: a bar centred on the threshold, marker left = real side, right = fake side."""
+    if score is None:
+        return (f'<div class="dd-row"><div class="dd-head"><span>{icon} {label}</span>'
+                f'<span style="color:{GREY}">{missing}</span></div></div>')
+    fake = score > thr
+    pos = 50 + 50 * max(-1.0, min(1.0, (score - thr) / span))
+    col, word = (RED, "Looks fake") if fake else (GREEN, "Looks real")
+    lo, hi = (50, pos) if fake else (pos, 50)
+    return f"""<div class="dd-row">
+  <div class="dd-head"><span>{icon} {label}</span><span style="color:{col};font-weight:700">{word}</span></div>
+  <div class="dd-track">
+    <div class="dd-fill" style="left:{lo}%;width:{hi - lo}%;background:{col}"></div>
+    <div class="dd-mid"></div>
+    <div class="dd-dot" style="left:{pos}%;background:{col}"></div>
+  </div>
+  <div class="dd-ends"><span>real</span><span>threshold</span><span>fake</span></div>
+  <div class="dd-raw">score {score:+.2f} &middot; threshold {thr:+.2f}</div>
+</div>"""
+
+
+CARD_CSS = """<style>
+.dd-card{font-family:system-ui,sans-serif;border-radius:14px;padding:18px;border:1px solid #8884}
+.dd-banner{border-radius:10px;padding:18px;text-align:center;color:#fff;margin-bottom:16px}
+.dd-banner b{display:block;font-size:30px;letter-spacing:.5px}
+.dd-banner span{font-size:14px;opacity:.9}
+.dd-row{margin:14px 0}
+.dd-head{display:flex;justify-content:space-between;font-size:16px;margin-bottom:6px}
+.dd-track{position:relative;height:14px;border-radius:7px;background:#8883}
+.dd-fill{position:absolute;top:0;height:14px;border-radius:7px;opacity:.85}
+.dd-mid{position:absolute;left:50%;top:-4px;width:2px;height:22px;background:#888}
+.dd-dot{position:absolute;top:-3px;width:20px;height:20px;border-radius:50%;margin-left:-10px;border:3px solid #fff;box-shadow:0 0 0 1px #8888}
+.dd-ends{display:flex;justify-content:space-between;font-size:12px;color:#888;margin-top:4px}
+.dd-raw{font-size:12px;color:#888;text-align:right}
+</style>"""
+
+
+def render_card(scores, thresholds):
+    """HTML result card: one big verdict, then a bar per detector showing which side of its threshold it landed."""
+    rows, fakes = [], []
+    for key, label, icon, missing in [("video", "Face", "&#128100;", "no face found"),
+                                      ("audio", "Voice", "&#127908;", "no audio track")]:
+        sc = scores.get(key)
+        if sc is not None:
+            fakes.append(sc > thresholds[key])
+        rows.append(_bar(label, icon, sc, thresholds[key], SPAN[key], missing))
+    if not fakes:
+        banner = f'<div class="dd-banner" style="background:{GREY}"><b>No face or voice found</b></div>'
+    elif any(fakes):
+        who = " and ".join(n for n, f in zip(["face", "voice"], [scores.get("video", -1e9) > thresholds["video"],
+                                                                scores.get("audio", -1e9) > thresholds["audio"]]) if f)
+        banner = (f'<div class="dd-banner" style="background:{RED}"><b>&#9888; LIKELY FAKE</b>'
+                  f'<span>flagged by the {who} detector</span></div>')
+    else:
+        banner = (f'<div class="dd-banner" style="background:{GREEN}"><b>&#10004; LIKELY REAL</b>'
+                  f'<span>no detector flagged it</span></div>')
+    return CARD_CSS + '<div class="dd-card">' + banner + "".join(rows) + "</div>"
+
+
 def analyse(video_path):
     if not video_path:
-        return "Upload a video first.", []
+        return "<p>Upload a video first.</p>", []
     crops, faces = prepare_video(video_path)
     wav = extract_audio(video_path)
     scores = infer(prepare_audio(wav) if wav else None, crops)
-    rows, fakes = [], []
-    for key, label, meta, missing in [("video", "Video (face frames)", M["v_meta"], "no face found"),
-                                      ("audio", "Audio (voice)", M["a_meta"], "no audio track")]:
-        if key not in scores:
-            rows.append((label, missing, "-", "-"))
-            continue
-        thr = threshold(key, meta)
-        fakes.append(scores[key] > thr)
-        rows.append((label, f"{scores[key]:+.2f}", f"{thr:+.2f}", "FAKE" if fakes[-1] else "real"))
-    if fakes:
-        rows.append(("Overall (max rule)", "", "", "FAKE" if any(fakes) else "real"))
-    table = "| Detector | Raw score | Threshold | Verdict |\n|---|---|---|---|\n" + \
-        "\n".join(f"| {a} | {b} | {c} | **{d}** |" for a, b, c, d in rows)
-    return table, faces
+    thresholds = {"video": threshold("video", M["v_meta"]), "audio": threshold("audio", M["a_meta"])}
+    return render_card(scores, thresholds), faces
 
 
 def build():
@@ -202,16 +253,16 @@ def build():
         gr.Markdown(
             "# Audio-visual deepfake detection\n"
             "Upload a short talking-head video. Two detectors score it: one on face frames, "
-            "one on the voice. A raw score above the detector's threshold means fake; scores are "
-            "**not probabilities**. The audio threshold is the equal-error point on In-the-Wild; "
+            "one on the voice. Each bar shows which side of its threshold the clip landed on; the "
+            "further from the middle line, the clearer the call. Scores are **not probabilities**. The audio threshold is the equal-error point on In-the-Wild; "
             "the video threshold is the equal-error point on Celeb-DF validation. A research demo, "
             "not a forensic tool: both detectors make many errors on data unlike their "
             "training sets (see the repository's results).")
         with gr.Row():
-            inp = gr.Video(label="Video", sources=["upload"])
             with gr.Column():
-                out = gr.Markdown()
-                btn = gr.Button("Analyse", variant="primary")
+                inp = gr.Video(label="Video", sources=["upload"])
+                btn = gr.Button("Analyse", variant="primary", size="lg")
+            out = gr.HTML()
         gallery = gr.Gallery(label="Face crops the video detector saw", columns=8, height=160)
         btn.click(analyse, inp, [out, gallery])
     return ui
