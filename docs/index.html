@@ -139,7 +139,9 @@ as well here for face-swap videos.</p>
 <p>The demo app scores an uploaded video with two detectors: EfficientNet-B4 for the face and the XLS-R
 detector for the voice. It calls the video fake if either detector does. <a href="https://colab.research.google.com/github/pridelique/audio-visual-deepfake-detection/blob/main/notebooks/03_demo.ipynb">Run it on Colab</a>.
 Because the training threshold does not fit new data, the demo uses the In-the-Wild equal-error point
-(5.62) as its voice threshold. This only affects the demo; the results above do not depend on any threshold.</p>
+(5.62) as its voice threshold. It also skips any background noise before the speaker starts talking, because
+the voice detector only hears the first 4 seconds and the test clips start with speech. Both choices only affect
+the demo; the results above do not depend on them.</p>
 
 <h2>Limitations</h2>
 <ul>

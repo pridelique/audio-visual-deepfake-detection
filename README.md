@@ -69,8 +69,8 @@ cells. [DATASETS.md](DATASETS.md) explains how to get each dataset. The tests ru
 - This is a research project, not a forensic tool. The scores are not probabilities.
 - The face results come from one training run, and the test sets are small (the Celeb-DF validation set has 78
   fake videos; the DFDC sample has 400 videos).
-- The demo sets its voice threshold on In-the-Wild data. This only affects the demo; the results above do not
-  depend on any threshold.
+- The demo sets its voice threshold on In-the-Wild data and skips background noise before the speech starts.
+  This only affects the demo; the results above do not depend on it.
 - FaceForensics++ and FakeAVCeleb were requested but did not arrive in time.
 
 ## Future work

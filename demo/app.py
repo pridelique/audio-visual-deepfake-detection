@@ -107,8 +107,28 @@ def threshold(key: str, meta: dict) -> float:
     return float(meta["val_eer_threshold"] if t is None else t)
 
 
+def speech_start(x: np.ndarray, sr: int = 16000) -> int:
+    """Sample index where speech starts: the first 100 ms window whose level is within
+    10 dB of the clip's speech level (its 95th-percentile window), minus 0.1 s of margin."""
+    hop = sr // 40                                             # 25 ms frames
+    frames = x[: len(x) // hop * hop].reshape(-1, hop)
+    if len(frames) < 8:
+        return 0
+    power = np.convolve((frames ** 2).mean(1), np.ones(4) / 4, mode="valid")  # 100 ms windows
+    db = 10 * np.log10(power + 1e-10)
+    loud = np.flatnonzero(db > max(np.percentile(db, 95) - 10, -50))
+    return 0 if len(loud) == 0 else max(0, int(loud[0]) * hop - sr // 10)
+
+
 def prepare_audio(wav_path: str) -> np.ndarray:
-    x = load_wave(wav_path)
+    """The evaluation input (first ~4 s, see audio/io.py), taken from where speech starts.
+    Phone clips often open with a second or two of background noise, which ASVspoof-trained
+    models score as fake; the test sets' clips start with speech."""
+    import soundfile as sf
+    x, sr = sf.read(wav_path, dtype="float32")
+    trimmed = tempfile.NamedTemporaryFile(suffix=".wav", delete=False).name
+    sf.write(trimmed, x[speech_start(x, sr):], sr)
+    x = load_wave(trimmed)
     return ((x - x.mean()) / np.sqrt(x.var() + 1e-7)).astype(np.float32)
 
 
