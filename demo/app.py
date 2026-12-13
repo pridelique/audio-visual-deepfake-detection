@@ -11,17 +11,20 @@ Each detector's raw score is compared with its own threshold (the EER point on
 its validation set). The overall verdict is "fake" if either detector says
 fake (max rule); it is a fixed rule, not a trained fusion model.
 
-Expects models/ next to this file (from the Kaggle notebooks' outputs):
+Model files live in models/ next to this file. Any that are missing are
+downloaded from the Hugging Face model repo in $DEMO_MODEL_REPO. They come
+from the Kaggle notebooks' outputs:
   models/audio_lr.joblib   runs/xlsr_lr/model.joblib    (notebook 01)
   models/audio_meta.json   runs/xlsr_lr/meta.json
   models/video_effnet.pt   runs/effnet_b4_s0/model.pt   (notebook 02)
   models/video_meta.json   runs/effnet_b4_s0/meta.json
 
-    python demo/app.py          # from the repo root, or app.py inside the Space
+    python demo/app.py          # from the repo root; notebooks/03_demo.ipynb runs it on Colab
 """
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -36,6 +39,7 @@ from audio.io import load_wave  # noqa: E402
 from video.faces import crop_faces  # noqa: E402
 
 MODELS = HERE / "models"
+MODEL_FILES = ["audio_lr.joblib", "audio_meta.json", "video_effnet.pt", "video_meta.json"]
 VIDEO_FRAMES = 16
 
 try:  # ZeroGPU on Hugging Face Spaces: a GPU is attached only while a @spaces.GPU function runs
@@ -48,7 +52,20 @@ except ImportError:  # local run: plain function
     ON_ZEROGPU = False
 
 
+def _fetch_models():
+    missing = [f for f in MODEL_FILES if not (MODELS / f).exists()]
+    if not missing:
+        return
+    repo = os.environ.get("DEMO_MODEL_REPO")
+    if not repo:
+        raise FileNotFoundError(f"missing {missing} in {MODELS}; set DEMO_MODEL_REPO to download them")
+    from huggingface_hub import hf_hub_download
+    for f in missing:
+        hf_hub_download(repo, f, local_dir=MODELS)
+
+
 def _load() -> dict:
+    _fetch_models()
     import joblib
     import timm
     import torch
