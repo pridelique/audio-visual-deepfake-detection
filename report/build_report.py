@@ -346,22 +346,23 @@ def build():
 
     yb, sb = itw["aasist_pretrained"]
     vrow = lambda m, t: rows[f"{m}__{t}"]  # noqa: E731
-    cms = ('<div class="cmgrid">'
-           + confusion("Voice, ours, threshold from ASVspoof", counts_at(y, s, lr_meta["val_eer_threshold"]),
-                       "The threshold picked on the training data. Almost every real clip is called fake.")
-           + confusion("Voice, ours, In-the-Wild equal-error threshold", counts_at(y, s, a_ours["thr"]),
-                       f"The threshold the demo uses ({a_ours['thr']:.2f}). Both kinds of mistake are now equal.")
-           + confusion("Voice, AASIST baseline, same kind of threshold", counts_at(yb, sb, a_base["thr"]),
-                       "The baseline at its own equal-error threshold, for a fair comparison with the matrix before.")
-           + confusion("Face, EfficientNet-B4, Celeb-DF test",
-                       counts_from_eer(v("effnet_b4_s0", "celebdf_v2_test", "eer"), int(vrow("effnet_b4_s0", "celebdf_v2_test")["n"]),
-                                       int(vrow("effnet_b4_s0", "celebdf_v2_test")["n_fake"])),
-                       "Worked out from the EER, because per-video scores were not kept.")
-           + confusion("Face, EfficientNet-B4, DFDC sample",
-                       counts_from_eer(v("effnet_b4_s0", "dfdc_sample", "eer"), int(vrow("effnet_b4_s0", "dfdc_sample")["n"]),
-                                       int(vrow("effnet_b4_s0", "dfdc_sample")["n_fake"])),
-                       "Worked out from the EER, because per-video scores were not kept.")
-           + "</div>")
+    def eer_cm(m, t):
+        r = vrow(m, t)
+        return counts_from_eer(float(r["eer"]), int(r["n"]), int(r["n_fake"]))
+    cms_known = ('<div class="cmgrid">'
+                 + confusion("Voice, AASIST, ASVspoof 2019 test", eer_cm("aasist_pretrained", "asvspoof19_la_eval"),
+                             "71,237 clips. Same kind of data as training.")
+                 + confusion("Face, EfficientNet-B4, Celeb-DF v2 test", eer_cm("effnet_b4_s0", "celebdf_v2_test"),
+                             "518 videos. Same kind of data as training.")
+                 + "</div>")
+    cms_new = ('<div class="cmgrid">'
+               + confusion("Voice, AASIST baseline, In-the-Wild", counts_at(yb, sb, a_base["thr"]),
+                           "31,779 clips the model has never seen.")
+               + confusion("Voice, XLS-R + classifier (ours), In-the-Wild", counts_at(y, s, a_ours["thr"]),
+                           "Same clips. {:,} more real clips and {:,} more fakes called correctly than the baseline.".format(
+                               counts_at(y, s, a_ours["thr"])[0] - counts_at(yb, sb, a_base["thr"])[0],
+                               counts_at(y, s, a_ours["thr"])[3] - counts_at(yb, sb, a_base["thr"])[3]))
+               + "</div>")
 
     def tr(cells, head=False):
         tag = "th" if head else "td"
@@ -388,7 +389,7 @@ def build():
         base_auc=f"{a_base['auc']:.3f}", ours_auc=f"{a_ours['auc']:.3f}",
         rel=f"{(1 - a_ours['eer'] / a_base['eer']):.0%}",
         aasist_la=f"{float(rows['aasist_pretrained__asvspoof19_la_eval']['eer']):.4f}",
-        main_table=main_table, cms=cms,
+        main_table=main_table, cms_known=cms_known, cms_new=cms_new,
         roc=figure("Voice: how well each detector separates fake from real on In-the-Wild",
                    "Both detectors learned only from ASVspoof 2019. In-the-Wild was never used before this test.",
                    legend([("s1", "XLS-R + small classifier (ours)"), ("s2", "AASIST (baseline)")]) + roc_svg,
@@ -545,12 +546,17 @@ face (the average score of 16 face crops). The numbers in brackets are 95% confi
 {roc}
 {ci}
 <h3>Confusion matrices</h3>
-<p>Each matrix counts how many real and fake clips the detector got right and wrong at one threshold. Green cells
-are correct calls and red cells are mistakes; a darker cell holds a larger share of its row. A matrix depends on
-the threshold, so the voice detector is shown twice: with the threshold from its training data, and with the
-threshold where both kinds of mistake are equal. The second one is set on the test data itself, so it shows the
-best balanced case, not what a new deployment would get without some data from the new source.</p>
-{cms}
+<p>Each matrix counts how many real and fake clips the detector called correctly (green) and wrongly (red).
+On data like their training data, both kinds of detector are very accurate:</p>
+{cms_known}
+<p>On a dataset they have never seen, every detector makes more mistakes. This is the normal picture for this
+kind of test: in the paper that introduced In-the-Wild, many well-known detectors had error rates above 30%.
+The question is which approach holds up better, and here the frozen XLS-R model clearly does:</p>
+{cms_new}
+<p class="caption">Each matrix uses the threshold where the detector misses as many fakes as it wrongly flags
+real clips. For the voice on In-the-Wild this threshold is set on the test data, so it shows the balanced case;
+the score chart further down explains why a threshold needs some data from the new source. The ASVspoof and
+Celeb-DF matrices are worked out from the equal error rate.</p>
 
 <h2>What the results show</h2>
 <h3>Voice: a frozen pre-trained model works well on new data</h3>

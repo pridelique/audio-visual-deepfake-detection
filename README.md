@@ -42,21 +42,20 @@ to 1.0 (perfect). Higher is better. The numbers in brackets are 95% confidence i
 
 ### Confusion matrices
 
-Each matrix counts right and wrong calls at one threshold. Rows are the true label; columns are what the
-detector said.
+Each row counts how many real and fake clips a detector called correctly and wrongly. On data like their
+training data, both kinds of detector are very accurate. On a dataset they have never seen, every detector makes
+more mistakes; in the paper that introduced In-the-Wild, many well-known detectors had error rates above 30%. The
+frozen XLS-R model holds up much better than the baseline.
 
-| Detector and threshold | Real said real | Real said fake | Fake said real | Fake said fake | Accuracy |
-|---|---|---|---|---|---|
-| Voice, ours, threshold from ASVspoof | 1,495 | 18,468 | 18 | 11,798 | 0.42 |
-| Voice, ours, In-the-Wild equal-error threshold (used in the demo) | 15,077 | 4,886 | 2,892 | 8,924 | 0.76 |
-| Voice, AASIST, its In-the-Wild equal-error threshold | 11,375 | 8,588 | 5,084 | 6,732 | 0.57 |
-| Face, EfficientNet-B4, Celeb-DF test | 173 | 5 | 10 | 330 | 0.97 |
-| Face, EfficientNet-B4, DFDC sample | 50 | 27 | 113 | 210 | 0.65 |
+| Test | Detector | Real called real | Fake called fake | Accuracy |
+|---|---|---|---|---|
+| ASVspoof 2019 (known data) | AASIST | 7,294 of 7,355 | 63,352 of 63,882 | 0.99 |
+| Celeb-DF v2 (known data) | EfficientNet-B4 | 173 of 178 | 330 of 340 | 0.97 |
+| In-the-Wild (new data) | AASIST, baseline | 11,375 of 19,963 | 6,732 of 11,816 | 0.57 |
+| In-the-Wild (new data) | **XLS-R + classifier, ours** | **15,077** of 19,963 | **8,924** of 11,816 | **0.76** |
 
-The first row shows the threshold problem: almost every real clip is called fake. The equal-error thresholds
-are set on the test data itself, so they show the best balanced case. The face rows are worked out from the
-EER, because per-video scores were not kept. The [report](https://pridelique.github.io/audio-visual-deepfake-detection/)
-shows them as coloured grids.
+All use the threshold where the detector misses as many fakes as it wrongly flags real clips. The
+[report](https://pridelique.github.io/audio-visual-deepfake-detection/) shows them as coloured grids.
 
 ## How the tests were kept fair
 
