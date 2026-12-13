@@ -121,6 +121,7 @@ def prepare_video(video_path: str):
 def infer(wave, crops):
     """Raw scores (higher = more fake) for whichever inputs are given."""
     import torch
+    torch.set_grad_enabled(False)  # grad mode is per thread, and Gradio calls this from a worker thread
     dev, out = M["dev"], {}
     if crops is not None:
         out["video"] = float(M["v_model"](torch.from_numpy(crops).to(dev)).float().mean())
